@@ -848,6 +848,17 @@ export default function ChatPage() {
                 value={input}
                 onChange={(e) => { setInput(e.target.value); autoResize(e.target); }}
                 onKeyDown={onKeyDown}
+                onPaste={(e) => {
+                  const clipboard = e.clipboardData;
+                  const text = clipboard?.getData('text/plain') || '';
+                  const files = clipboard?.files ? Array.from(clipboard.files) : [];
+                  const hasImage = files.some((f) => f.type.startsWith('image/'));
+                  if (hasImage && !text.trim()) {
+                    // Images aren't supported — don't let an image paste break the composer
+                    e.preventDefault();
+                    setError("I can't read images yet 🥺 Paste the error text or describe what you see instead.");
+                  }
+                }}
                 placeholder={roastMode ? "Tell Zippy what to roast (playfully)..." : complimentMode ? "Tell Zippy what to hype up..." : "Ask Zippy anything... no thoughts are too random"}
                 rows={1}
                 className="flex-1 resize-none bg-transparent py-3 text-[0.95rem] text-ink placeholder:text-ink/35 outline-none max-h-[180px]"

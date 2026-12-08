@@ -91,9 +91,18 @@ export default async function handler(req, res) {
     });
 
     if (!upstream.ok || !upstream.body) {
+      const status = upstream.status;
       const errText = await upstream.text().catch(() => '');
-      console.error('Upstream error:', upstream.status, errText);
-      res.status(502).json({ error: 'AI provider request failed', detail: `Provider returned ${upstream.status}. Check API key/model/base URL.` });
+      console.error('Upstream error:', status, errText);
+      // Don't break the chat: fall back to a clearly-labeled demo reply.
+      const reason =
+        status === 401 || status === 403
+          ? 'the AI provider rejected the API key'
+          : status === 404
+            ? 'that model was not found for this provider'
+            : `the provider returned error ${status}`;
+      const note = `**Quick heads up bestie:** ${reason}, so this reply is coming from **demo mode** (not real AI).\n\nCheck \`AI_PROVIDER\`, \`AI_MODEL\`, and \`AI_BASE_URL\` in your environment.\n\n---\n\n`;
+      await streamDemoReply(res, note + getDemoReply(trimmed, mood, roastMode, complimentMode));
       return;
     }
 

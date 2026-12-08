@@ -31,6 +31,20 @@ export function saveConversations(convos: Conversation[]) {
   localStorage.setItem(CONVOS_KEY, JSON.stringify(convos));
 }
 
+let saveDebounce: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Debounced save — used during streaming so we don't write localStorage
+ * on every tiny delta chunk (avoids jank on long conversations).
+ */
+export function saveConversationsDebounced(convos: Conversation[], delay = 350) {
+  if (saveDebounce) clearTimeout(saveDebounce);
+  saveDebounce = setTimeout(() => {
+    saveDebounce = null;
+    saveConversations(convos);
+  }, delay);
+}
+
 export function createConversation(mood: Mood = 'default'): Conversation {
   const now = new Date().toISOString();
   return {

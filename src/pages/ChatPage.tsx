@@ -45,6 +45,11 @@ SyntaxHighlighter.registerLanguage('c', cpp);
 SyntaxHighlighter.registerLanguage('cpp', cpp);
 SyntaxHighlighter.registerLanguage('go', go);
 SyntaxHighlighter.registerLanguage('rust', rust);
+
+const REGISTERED_LANGUAGES = new Set([
+  'javascript', 'js', 'typescript', 'ts', 'jsx', 'tsx', 'python', 'py', 'json', 'bash', 'shell', 'sh',
+  'css', 'html', 'xml', 'markdown', 'yaml', 'yml', 'sql', 'java', 'c', 'cpp', 'go', 'rust',
+]);
 import {
   Plus,
   Send,
@@ -54,7 +59,6 @@ import {
   Trash2,
   Copy,
   RotateCcw,
-  Sparkles,
   MessageSquare,
   ChevronDown,
   LogOut,
@@ -186,7 +190,8 @@ export default function ChatPage() {
         setMood(exists.mood || 'default');
       }
     }
-  }, [routeId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeId, conversations]);
 
   // when no active convo, show welcome state (no auto-create until user sends)
   useEffect(() => {
@@ -209,16 +214,6 @@ export default function ChatPage() {
   const persistConvos = (next: Conversation[]) => {
     setConversations(next);
     saveConversations(next);
-  };
-
-  const ensureConversation = (): Conversation => {
-    if (activeConvo) return activeConvo;
-    const convo = createConversation(mood);
-    const next = upsertConversation(conversations, convo);
-    setConversations(next);
-    setActiveId(convo.id);
-    navigate(`/chat/${convo.id}`, { replace: true });
-    return convo;
   };
 
   const handleNewChat = () => {
@@ -245,6 +240,7 @@ export default function ChatPage() {
 
   const handleDeleteConversation = (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    if (id === activeId && isStreaming) stopStreaming();
     const next = deleteConversation(conversations, id);
     setConversations(next);
     if (activeId === id) {
@@ -255,6 +251,7 @@ export default function ChatPage() {
 
   const clearConversation = () => {
     if (!activeConvo) return;
+    if (isStreaming) stopStreaming();
     const updated: Conversation = { ...activeConvo, messages: [], title: 'New chat', updatedAt: new Date().toISOString() };
     const next = upsertConversation(conversations, updated);
     persistConvos(next);
@@ -335,6 +332,13 @@ export default function ChatPage() {
           }));
         },
         controller.signal,
+        (meta) => {
+          // Provider unreachable/rejected: reply came from demo fallback.
+          // Surface that in the status banner, not inside the chat bubble.
+          if (meta.demo) {
+            setHealth((prev) => (prev ? { ...prev, demoMode: true, provider: 'demo', model: 'demo-zippy-v1' } : prev));
+          }
+        },
       );
 
       // final mood reaction
@@ -417,7 +421,11 @@ export default function ChatPage() {
           messages: c.messages.map((m) => (m.id === assistantMsg.id ? { ...m, content: snap } : m)),
           updatedAt: new Date().toISOString(),
         }));
-      }, controller.signal);
+      }, controller.signal, (meta) => {
+        if (meta.demo) {
+          setHealth((prev) => (prev ? { ...prev, demoMode: true, provider: 'demo', model: 'demo-zippy-v1' } : prev));
+        }
+      });
       setZippyMood('happy');
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
@@ -472,7 +480,8 @@ export default function ChatPage() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // Don't send while an IME (e.g. Japanese/Chinese input) is composing
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       sendMessage();
     }
@@ -482,6 +491,21 @@ export default function ChatPage() {
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, 180) + 'px';
   };
+
+  // Keep textarea height in sync when input is set programmatically (Random button)
+  useEffect(() => {
+    if (textareaRef.current) autoResize(textareaRef.current);
+  }, [input]);
+
+  // Close settings with Escape
+  useEffect(() => {
+    if (!showSettings) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowSettings(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [showSettings]);
 
   const handleMoodChange = (m: Mood) => {
     setMood(m);
@@ -509,7 +533,7 @@ export default function ChatPage() {
   const showWelcome = activeMessages.length === 0;
 
   return (
-    <div className="h-screen bg-[#FAF8FF] text-ink flex overflow-hidden">
+    <div className="h-dvh bg-[#FAF8FF] text-ink flex overflow-hidden">
       {/* Mobile sidebar overlay */}
       <AnimatePresence>
         {sidebarOpen && (
@@ -528,7 +552,7 @@ export default function ChatPage() {
         className={`
           fixed md:static inset-y-0 left-0 z-50 flex flex-col border-r border-purple-100 bg-white/90 backdrop-blur-xl
           transition-all duration-300
-          ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+          ${sidebarOpen ? 'translate-x-0 visible' : '-translate-x-full invisible md:translate-x-0 md:visible'}
           ${sidebarCollapsed ? 'md:w-[84px]' : 'md:w-[300px]'}
           w-[300px]
         `}
@@ -584,13 +608,22 @@ export default function ChatPage() {
             </div>
           )}
           {conversations.map((c) => (
-            <button
+            <div
               key={c.id}
+              role="button"
+              tabIndex={0}
               onClick={() => openConversation(c)}
-              className={`group w-full flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition ${
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  openConversation(c);
+                }
+              }}
+              className={`group w-full flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition ${
                 c.id === activeId ? 'bg-purple-100/80 text-ink' : 'hover:bg-purple-50 text-ink/75'
               } ${sidebarCollapsed ? 'justify-center' : ''}`}
               title={c.title}
+              aria-label={`Open chat: ${c.title}`}
             >
               <MessageSquare size={16} className={`shrink-0 ${c.id === activeId ? 'text-purple-600' : 'text-ink/35'}`} />
               {!sidebarCollapsed && (
@@ -600,15 +633,16 @@ export default function ChatPage() {
                     <p className="text-[11px] text-ink/40 truncate">{c.messages.length} message{c.messages.length === 1 ? '' : 's'}</p>
                   </div>
                   <button
+                    type="button"
                     onClick={(e) => handleDeleteConversation(c.id, e)}
                     className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-pink-100 hover:text-pink-600 text-ink/35 transition"
-                    aria-label="Delete chat"
+                    aria-label={`Delete chat: ${c.title}`}
                   >
                     <Trash2 size={14} />
                   </button>
                 </>
               )}
-            </button>
+            </div>
           ))}
         </div>
 
@@ -675,16 +709,18 @@ export default function ChatPage() {
 
             <button
               onClick={shareConversation}
-              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-purple-100 bg-white text-ink/60 hover:text-purple-700 hover:border-purple-200 transition"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-purple-100 bg-white text-ink/60 hover:text-purple-700 hover:border-purple-200 transition disabled:opacity-40"
               title="Share / copy conversation"
+              aria-label="Share or copy conversation"
               disabled={!activeConvo || activeConvo.messages.length === 0}
             >
               <Share2 size={16} />
             </button>
             <button
               onClick={clearConversation}
-              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-purple-100 bg-white text-ink/60 hover:text-pink-600 hover:border-pink-200 transition"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-purple-100 bg-white text-ink/60 hover:text-pink-600 hover:border-pink-200 transition disabled:opacity-40"
               title="Clear conversation"
+              aria-label="Clear conversation"
               disabled={!activeConvo || activeConvo.messages.length === 0}
             >
               <Trash2 size={16} />
@@ -785,25 +821,39 @@ export default function ChatPage() {
                               <ReactMarkdown
                                 remarkPlugins={[remarkGfm]}
                                 components={{
-                                  code({ className, children, ...props }) {
-                                    const match = /language-(\w+)/.exec(className || '');
+                                  // `node` must not be spread onto the DOM element (React warning)
+                                  code({ className, children, node: _node, ...props }) {
+                                    void _node;
+                                    const match = /language-([\w#+-]+)/.exec(className || '');
+                                    const lang = match?.[1]?.toLowerCase();
                                     const codeStr = String(children).replace(/\n$/, '');
-                                    const isInline = !match && !String(children).includes('\n');
-                                    return isInline ? (
-                                      <code className={className} {...props}>{children}</code>
-                                    ) : (
+                                    const isInline = !match && !codeStr.includes('\n');
+                                    if (isInline) {
+                                      return (
+                                        <code className={className} {...props}>
+                                          {children}
+                                        </code>
+                                      );
+                                    }
+                                    return (
                                       <div className="relative group/code">
                                         <div className="absolute right-2 top-2 z-10">
                                           <CopyCodeButton code={codeStr} />
                                         </div>
-                                        <SyntaxHighlighter
-                                          style={oneDark}
-                                          language={match?.[1] || 'text'}
-                                          PreTag="div"
-                                          customStyle={{ margin: 0, borderRadius: '1rem', padding: '1rem', fontSize: '0.83rem' }}
-                                        >
-                                          {codeStr}
-                                        </SyntaxHighlighter>
+                                        {lang && REGISTERED_LANGUAGES.has(lang) ? (
+                                          <SyntaxHighlighter
+                                            style={oneDark}
+                                            language={lang}
+                                            PreTag="div"
+                                            customStyle={{ margin: 0, borderRadius: '1rem', padding: '1rem', fontSize: '0.83rem' }}
+                                          >
+                                            {codeStr}
+                                          </SyntaxHighlighter>
+                                        ) : (
+                                          <pre className="m-0 overflow-x-auto rounded-2xl bg-[#1F1B2E] p-4 text-[0.83rem] leading-relaxed text-[#F5F3FF] border border-[#3B3455]">
+                                            <code>{codeStr}</code>
+                                          </pre>
+                                        )}
                                       </div>
                                     );
                                   },

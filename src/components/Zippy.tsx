@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { motion } from 'framer-motion';
 
 export type ZippyMood =
@@ -20,6 +21,17 @@ interface ZippyProps {
 }
 
 export default function Zippy({ mood = 'happy', size = 220, className = '', float = true, speech = null }: ZippyProps) {
+  // Unique gradient/filter IDs per instance — pages render many Zippies,
+  // and duplicate IDs break gradient resolution (notably in Safari).
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const bodyId = `zBody${uid}`;
+  const bodyDarkId = `zBodyDark${uid}`;
+  const glowId = `zGlow${uid}`;
+  const shadowId = `shadow${uid}`;
+  const bodyRef = `url(#${bodyId})`;
+  const bodyDarkRef = `url(#${bodyDarkId})`;
+  const glowRef = `url(#${glowId})`;
+  const shadowRef = `url(#${shadowId})`;
   const bob = float ? { y: [0, -10, 0] } : undefined;
   const bobTransition = float ? { duration: 4.5, repeat: Infinity, ease: 'easeInOut' } : undefined;
 
@@ -45,27 +57,20 @@ export default function Zippy({ mood = 'happy', size = 220, className = '', floa
       >
         <svg viewBox="0 0 200 210" width={size} height={size * 1.05} xmlns="http://www.w3.org/2000/svg">
           <defs>
-            <linearGradient id="zBody" x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient id={bodyId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#D7CBFF" />
               <stop offset="55%" stopColor="#D0B9FF" />
               <stop offset="100%" stopColor="#F0ABFC" />
             </linearGradient>
-            <linearGradient id="zBodyDark" x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient id={bodyDarkId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#C4B5FD" />
               <stop offset="100%" stopColor="#E9A8F0" />
             </linearGradient>
-            <radialGradient id="zGlow" cx="35%" cy="30%" r="65%">
+            <radialGradient id={glowId} cx="35%" cy="30%" r="65%">
               <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.75" />
               <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
             </radialGradient>
-            <filter id="softGlow" x="-10%" y="-10%" width="130%" height="140%">
-              <feGaussianBlur stdDeviation="3" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <filter id="shadow" x="-10%" y="0%" width="120%" height="140%">
+            <filter id={shadowId} x="-10%" y="0%" width="120%" height="140%">
               <feDropShadow dx="0" dy="10" stdDeviation="6" floodColor="#A78BFA" floodOpacity="0.25" />
             </filter>
           </defs>
@@ -89,62 +94,62 @@ export default function Zippy({ mood = 'happy', size = 220, className = '', floa
 
           {/* little feet */}
           <g>
-            <ellipse cx="78" cy="170" rx="13" ry="7" fill="url(#zBodyDark)" />
-            <ellipse cx="122" cy="170" rx="13" ry="7" fill="url(#zBodyDark)" />
+            <ellipse cx="78" cy="170" rx="13" ry="7" fill={bodyDarkRef} />
+            <ellipse cx="122" cy="170" rx="13" ry="7" fill={bodyDarkRef} />
           </g>
 
           {/* arms */}
           {mood === 'celebrating' ? (
             <g>
               <motion.g animate={{ rotate: [-8, 10, -8] }} transition={{ duration: 0.5, repeat: Infinity }} style={{ originX: '38px', originY: '115px' }}>
-                <path d="M44 108 C 24 100 16 84 22 74" stroke="url(#zBodyDark)" strokeWidth="10" strokeLinecap="round" fill="none" />
+                <path d="M44 108 C 24 100 16 84 22 74" stroke={bodyDarkRef} strokeWidth="10" strokeLinecap="round" fill="none" />
                 <circle cx="22" cy="73" r="7" fill="#E6D9FF" />
               </motion.g>
               <motion.g animate={{ rotate: [8, -10, 8] }} transition={{ duration: 0.5, repeat: Infinity }} style={{ originX: '162px', originY: '115px' }}>
-                <path d="M156 108 C 176 100 184 84 178 74" stroke="url(#zBodyDark)" strokeWidth="10" strokeLinecap="round" fill="none" />
+                <path d="M156 108 C 176 100 184 84 178 74" stroke={bodyDarkRef} strokeWidth="10" strokeLinecap="round" fill="none" />
                 <circle cx="178" cy="73" r="7" fill="#E6D9FF" />
               </motion.g>
             </g>
           ) : mood === 'wave' ? (
             <g>
-              <path d="M44 118 C 28 124 20 136 24 146" stroke="url(#zBodyDark)" strokeWidth="10" strokeLinecap="round" fill="none" />
+              <path d="M44 118 C 28 124 20 136 24 146" stroke={bodyDarkRef} strokeWidth="10" strokeLinecap="round" fill="none" />
               <circle cx="24" cy="147" r="7" fill="#E6D9FF" />
               <motion.g animate={{ rotate: [0, 18, -8, 18, 0] }} transition={{ duration: 1.2, repeat: Infinity, ease: 'easeInOut' }} style={{ originX: '156px', originY: '115px' }}>
-                <path d="M156 110 C 176 98 188 86 184 72" stroke="url(#zBodyDark)" strokeWidth="10" strokeLinecap="round" fill="none" />
+                <path d="M156 110 C 176 98 188 86 184 72" stroke={bodyDarkRef} strokeWidth="10" strokeLinecap="round" fill="none" />
                 <circle cx="184" cy="71" r="7" fill="#E6D9FF" />
               </motion.g>
             </g>
           ) : mood === 'typing' ? (
             <g>
               <motion.g animate={{ y: [0, 2, 0] }} transition={{ duration: 0.25, repeat: Infinity }} style={{ originX: '44px', originY: '130px' }}>
-                <path d="M48 120 C 32 130 28 142 38 150" stroke="url(#zBodyDark)" strokeWidth="10" strokeLinecap="round" fill="none" />
+                <path d="M48 120 C 32 130 28 142 38 150" stroke={bodyDarkRef} strokeWidth="10" strokeLinecap="round" fill="none" />
                 <circle cx="39" cy="151" r="7" fill="#E6D9FF" />
               </motion.g>
               <motion.g animate={{ y: [0, 2, 0] }} transition={{ duration: 0.25, repeat: Infinity, delay: 0.12 }} style={{ originX: '156px', originY: '130px' }}>
-                <path d="M152 120 C 168 130 172 142 162 150" stroke="url(#zBodyDark)" strokeWidth="10" strokeLinecap="round" fill="none" />
+                <path d="M152 120 C 168 130 172 142 162 150" stroke={bodyDarkRef} strokeWidth="10" strokeLinecap="round" fill="none" />
                 <circle cx="161" cy="151" r="7" fill="#E6D9FF" />
               </motion.g>
             </g>
           ) : mood === 'shocked' ? (
             <g>
-              <path d="M44 112 C 24 118 18 132 24 142" stroke="url(#zBodyDark)" strokeWidth="10" strokeLinecap="round" fill="none" />
+              <path d="M44 112 C 24 118 18 132 24 142" stroke={bodyDarkRef} strokeWidth="10" strokeLinecap="round" fill="none" />
               <circle cx="24" cy="143" r="7" fill="#E6D9FF" />
-              <path d="M156 112 C 176 118 182 132 176 142" stroke="url(#zBodyDark)" strokeWidth="10" strokeLinecap="round" fill="none" />
+              <path d="M156 112 C 176 118 182 132 176 142" stroke={bodyDarkRef} strokeWidth="10" strokeLinecap="round" fill="none" />
               <circle cx="176" cy="143" r="7" fill="#E6D9FF" />
             </g>
           ) : (
             <g>
-              <path d="M46 118 C 28 126 20 138 26 148" stroke="url(#zBodyDark)" strokeWidth="10" strokeLinecap="round" fill="none" />
+              <path d="M46 118 C 28 126 20 138 26 148" stroke={bodyDarkRef} strokeWidth="10" strokeLinecap="round" fill="none" />
               <circle cx="26" cy="149" r="7" fill="#E6D9FF" />
-              <path d="M154 118 C 172 126 180 138 174 148" stroke="url(#zBodyDark)" strokeWidth="10" strokeLinecap="round" fill="none" />
+              <path d="M154 118 C 172 126 180 138 174 148" stroke={bodyDarkRef} strokeWidth="10" strokeLinecap="round" fill="none" />
               <circle cx="174" cy="149" r="7" fill="#E6D9FF" />
             </g>
           )}
 
           {/* body */}
-          <g filter="url(#shadow)">
-            <path d="M100 28 C 145 28 170 58 170 98 C 170 145 145 170 100 170 C 55 170 30 145 30 98 C 30 58 55 28 100 28 Z" fill="url(#zBody)" />
-            <path d="M100 28 C 145 28 170 58 170 98 C 170 145 145 170 100 170 C 55 170 30 145 30 98 C 30 58 55 28 100 28 Z" fill="url(#zGlow)" />
+          <g filter={shadowRef}>
+            <path d="M100 28 C 145 28 170 58 170 98 C 170 145 145 170 100 170 C 55 170 30 145 30 98 C 30 58 55 28 100 28 Z" fill={bodyRef} />
+            <path d="M100 28 C 145 28 170 58 170 98 C 170 145 145 170 100 170 C 55 170 30 145 30 98 C 30 58 55 28 100 28 Z" fill={glowRef} />
             {/* subtle outline */}
             <path d="M100 28 C 145 28 170 58 170 98 C 170 145 145 170 100 170 C 55 170 30 145 30 98 C 30 58 55 28 100 28 Z" fill="none" stroke="#E9D5FF" strokeWidth="2" opacity="0.9" />
           </g>

@@ -40,25 +40,93 @@ Your goal: Make every interaction feel fun, memorable, intelligent, and human-fr
   return base + (moods[mood] || '');
 }
 
-export function getProviderConfig() {
-  const provider = (process.env.AI_PROVIDER || 'openai').toLowerCase();
-  const apiKey = process.env.AI_API_KEY || '';
-  const model = process.env.AI_MODEL || 'gpt-4o-mini';
-  let baseUrl = process.env.AI_BASE_URL || '';
-  if (!baseUrl) {
-    switch (provider) {
-      case 'groq': baseUrl = 'https://api.groq.com/openai/v1'; break;
-      case 'openrouter': baseUrl = 'https://openrouter.ai/api/v1'; break;
-      case 'together': baseUrl = 'https://api.together.xyz/v1'; break;
-      case 'ollama': baseUrl = 'http://localhost:11434/v1'; break;
-      case 'openai': default: baseUrl = 'https://api.openai.com/v1'; break;
-    }
+export const VALID_MOODS = ['default', 'chaotic', 'cute', 'savage', 'chill', 'intellectual', 'unhinged'];
+
+/**
+ * Sanitize client-supplied chat history before it reaches a provider:
+ * - drops `system` messages (prevents prompt injection overriding Zippy)
+ * - drops non-user/assistant roles and empty messages
+ * - merges consecutive same-role messages (some providers require alternation)
+ * - caps message count and length
+ */
+export function sanitizeMessages(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw.slice(-40)) {
+    if (!item || typeof item !== 'object') continue;
+    const role = item.role;
+    if (role !== 'user' && role !== 'assistant') continue;
+    const content = (typeof item.content === 'string' ? item.content : item.content == null ? '' : String(item.content))
+      .slice(0, 8000)
+      .trim();
+    if (!content) continue;
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.content = `${last.content}\n\n${content}`;
+    else out.push({ role, content });
   }
-  return { provider, apiKey, model, baseUrl: baseUrl.replace(/\/$/, '') };
+  return out.slice(-20);
+}
+
+const PROVIDER_DEFAULTS = {
+  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+  openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.1-8b-instruct' },
+  together: { baseUrl: 'https://api.together.xyz/v1', model: 'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo' },
+  deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  ollama: { baseUrl: 'http://localhost:11434/v1', model: 'llama3' },
+};
+
+function cleanEnv(value) {
+  return (value || '').trim().replace(/^["']|["']$/g, '').trim();
+}
+
+export function getProviderConfig() {
+  const provider = cleanEnv(process.env.AI_PROVIDER).toLowerCase() || 'openai';
+  const defaults = PROVIDER_DEFAULTS[provider] || PROVIDER_DEFAULTS.openai;
+  const apiKey = cleanEnv(process.env.AI_API_KEY);
+  const model = cleanEnv(process.env.AI_MODEL) || defaults.model;
+  let baseUrl = cleanEnv(process.env.AI_BASE_URL) || defaults.baseUrl;
+  // Tolerate pasting the full endpoint or a trailing slash
+  baseUrl = baseUrl.replace(/\/chat\/completions\/?$/i, '').replace(/\/+$/, '');
+  return { provider, apiKey, model, baseUrl };
 }
 
 export function isConfigured() {
   const { apiKey, provider } = getProviderConfig();
   if (provider === 'ollama') return true;
-  return Boolean(apiKey && apiKey.trim() && apiKey !== 'your_api_key_here');
+  return Boolean(apiKey && apiKey !== 'your_api_key_here');
+}
+
+/** Ollama on localhost can never be reached from a deployed (Vercel) function. */
+export function isOllamaUnreachableInProd() {
+  const { provider, baseUrl } = getProviderConfig();
+  return provider === 'ollama' && /localhost|127\.0\.0\.1/.test(baseUrl) && Boolean(process.env.VERCEL);
+}
+
+let probeCache = null;
+const PROBE_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Cheap, cached liveness/auth check (`GET /models`) so `/api/health`
+ * doesn't claim "AI connected" when the key is actually rejected.
+ */
+export async function probeProvider() {
+  const { provider, apiKey, baseUrl } = getProviderConfig();
+  if (!isConfigured() || isOllamaUnreachableInProd()) return { ok: false, status: null };
+  const fingerprint = `${provider}|${baseUrl}|${apiKey.slice(-4)}`;
+  if (probeCache && probeCache.fingerprint === fingerprint && Date.now() - probeCache.at < PROBE_TTL_MS) {
+    return probeCache.result;
+  }
+  let result = { ok: false, status: null };
+  try {
+    const headers = {};
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const res = await fetch(`${baseUrl}/models`, { headers, signal: AbortSignal.timeout(5000) });
+    result = { ok: res.ok, status: res.status };
+    await res.text().catch(() => '');
+  } catch {
+    result = { ok: false, status: null };
+  }
+  probeCache = { at: Date.now(), fingerprint, result };
+  return result;
 }

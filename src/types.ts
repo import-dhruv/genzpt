@@ -30,6 +30,7 @@ export interface HealthStatus {
   ok: boolean;
   configured: boolean;
   demoMode: boolean;
+  providerStatus?: 'ok' | 'not_configured' | 'auth_failed_or_unavailable' | 'unreachable' | 'local_only_in_production' | string;
   provider: string;
   model: string;
   message: string;

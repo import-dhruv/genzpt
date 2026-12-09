@@ -1,7 +1,7 @@
 import type { Message, Mood, HealthStatus } from '../types';
 
 export async function fetchHealth(): Promise<HealthStatus> {
-  const res = await fetch('/api/health');
+  const res = await fetch('/api/health', { signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error('Failed to reach server');
   return res.json();
 }
@@ -13,10 +13,16 @@ export interface ChatPayload {
   complimentMode?: boolean;
 }
 
+export interface ChatMeta {
+  demo?: boolean;
+  fallback?: boolean;
+}
+
 export async function streamChat(
   payload: ChatPayload,
   onDelta: (text: string) => void,
   signal?: AbortSignal,
+  onMeta?: (meta: ChatMeta) => void,
 ): Promise<void> {
   const res = await fetch('/api/chat', {
     method: 'POST',
@@ -26,10 +32,15 @@ export async function streamChat(
   });
 
   if (!res.ok) {
-    let detail = 'Request failed';
+    let detail = `Server returned ${res.status}`;
     try {
-      const data = await res.json();
-      detail = data.detail || data.error || detail;
+      const text = await res.text();
+      try {
+        const data = JSON.parse(text);
+        detail = data.detail || data.error || detail;
+      } catch {
+        // Non-JSON error body (e.g. HTML error page) — keep the status message
+      }
     } catch {
       // ignore
     }
@@ -54,6 +65,11 @@ export async function streamChat(
       if (!trimmed.startsWith('data:')) continue;
       const data = trimmed.slice(5).trim();
       if (!data) continue;
+      if (data === '[DONE]') {
+        onMeta?.({});
+        await reader.cancel().catch(() => {});
+        return;
+      }
       let parsed: any;
       try {
         parsed = JSON.parse(data);
@@ -62,16 +78,11 @@ export async function streamChat(
       }
       if (parsed.error) throw new Error(parsed.error);
       if (parsed.delta) onDelta(parsed.delta);
-      if (parsed.done) return;
+      if (parsed.done) {
+        onMeta?.({ demo: Boolean(parsed.demo), fallback: Boolean(parsed.fallback) });
+        await reader.cancel().catch(() => {});
+        return;
+      }
     }
-  }
-}
-
-function parsedHasError(data: string): boolean {
-  try {
-    const p = JSON.parse(data);
-    return Boolean(p.error);
-  } catch {
-    return false;
   }
 }

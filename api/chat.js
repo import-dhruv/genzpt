@@ -1,4 +1,4 @@
-import { buildSystemPrompt, getProviderConfig, isConfigured, sanitizeMessages, VALID_MOODS } from './_personality.js';
+import { buildSystemPrompt, getProviderConfig, isConfigured, sanitizeMessages, VALID_MOODS, NO_KEY_PROVIDERS } from './_personality.js';
 
 export const config = {
   maxDuration: 60,
@@ -73,7 +73,7 @@ export default async function handler(req, res) {
     const systemPrompt = buildSystemPrompt(mood) + (modeInstruction ? `\n\n${modeInstruction}` : '');
 
     const headers = { 'Content-Type': 'application/json' };
-    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    if (apiKey && !NO_KEY_PROVIDERS.has(provider)) headers.Authorization = `Bearer ${apiKey}`;
     if (provider === 'openrouter') {
       headers['HTTP-Referer'] = process.env.VITE_APP_URL || 'http://localhost:5173';
       headers['X-Title'] = 'genZPT';

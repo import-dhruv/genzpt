@@ -11,6 +11,7 @@ import {
   probeProvider,
   sanitizeMessages,
   VALID_MOODS,
+  NO_KEY_PROVIDERS,
   type CleanMessage,
   type Mood,
 } from './personality.js';
@@ -184,7 +185,7 @@ app.post('/api/chat', async (req, res) => {
     };
 
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    if (apiKey && !NO_KEY_PROVIDERS.has(provider)) headers.Authorization = `Bearer ${apiKey}`;
     if (provider === 'openrouter') {
       headers['HTTP-Referer'] = process.env.VITE_APP_URL || 'http://localhost:5173';
       headers['X-Title'] = 'genZPT';

@@ -74,7 +74,12 @@ const PROVIDER_DEFAULTS = {
   together: { baseUrl: 'https://api.together.xyz/v1', model: 'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo' },
   deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   ollama: { baseUrl: 'http://localhost:11434/v1', model: 'llama3' },
+  // Free OpenAI-compatible endpoint, no API key required (rate-limited)
+  pollinations: { baseUrl: 'https://text.pollinations.ai/openai', model: 'openai-fast' },
 };
+
+/** Providers that must not receive an Authorization header. */
+export const NO_KEY_PROVIDERS = new Set(['ollama', 'pollinations']);
 
 function cleanEnv(value) {
   return (value || '').trim().replace(/^["']|["']$/g, '').trim();
@@ -93,7 +98,8 @@ export function getProviderConfig() {
 
 export function isConfigured() {
   const { apiKey, provider } = getProviderConfig();
-  if (provider === 'ollama') return true;
+  // Ollama (local) and Pollinations (free endpoint) don't need a real key
+  if (NO_KEY_PROVIDERS.has(provider)) return true;
   return Boolean(apiKey && apiKey !== 'your_api_key_here');
 }
 
@@ -120,7 +126,7 @@ export async function probeProvider() {
   let result = { ok: false, status: null };
   try {
     const headers = {};
-    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    if (apiKey && !NO_KEY_PROVIDERS.has(provider)) headers.Authorization = `Bearer ${apiKey}`;
     const res = await fetch(`${baseUrl}/models`, { headers, signal: AbortSignal.timeout(5000) });
     result = { ok: res.ok, status: res.status };
     await res.text().catch(() => '');
